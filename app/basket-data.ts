@@ -76,6 +76,7 @@ export const PICKUP_TIMES = ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00
 export type BasketLine = { size: SizeId; qty: number; addons?: string[] }; // addons: BasketAddon ids of that product
 export type ReservationStatus = "예약" | "준비완료" | "픽업완료" | "취소";
 export type Reservation = {
+  payment?: import("./order-data").Payment; // online payment; absent = 픽업 시 매장 결제 (admin only)
   userId?: string; // member id when booked while logged in
   id: string;
   pickupDate: string; // YYYY-MM-DD

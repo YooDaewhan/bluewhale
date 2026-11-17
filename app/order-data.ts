@@ -5,7 +5,11 @@ export const ORDER_STEPS: OrderStatus[] = ["결제완료", "발송완료", "배�
 export const CARRIERS = ["CJ대한통운", "한진택배", "롯데택배", "우체국택배", "로젠택배"];
 
 export type OrderLine = { productId: number; emoji: string; name: string; kg: number; pricePerKg: number }; // snapshot at order time
+// a confirmed Toss payment (orders and reservations); absent = paid in store / before Toss
+export type Payment = { method: string; provider: string; amount: number; approvedAt: string; receiptUrl: string };
+
 export type Order = {
+  payment?: Payment;
   id: string;
   userId: string;
   orderedAt: string; // YYYY-MM-DD

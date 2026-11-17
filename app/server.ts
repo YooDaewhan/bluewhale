@@ -6,7 +6,7 @@ import path from "node:path";
 import { cookies, headers } from "next/headers";
 import type { BasketSize, Reservation } from "./basket-data";
 import type { Member } from "./member-data";
-import type { Order } from "./order-data";
+import type { Order, Payment } from "./order-data";
 import type { Product, Slide, User } from "./store";
 import { HQ, tenantFrom } from "./tenant";
 
@@ -155,10 +155,48 @@ export const orderId = (id: number) => `BW${String(id).padStart(8, "0")}`;
 export const numId = (id: unknown) => Number(String(id).replace(/\D/g, "")) || 0;
 
 // customers only need slot load (date, time, qty), so everything personal is blanked unless `full` (admin)
+async function loadPayments(fid: number, col: "order_id" | "reservation_id"): Promise<Map<number, Payment>> {
+  const rows = await q(`SELECT * FROM payments WHERE franchise_id = ? AND ${col} IS NOT NULL`, [fid]);
+  return new Map(rows.map((p) => [p[col], { method: p.method, provider: p.provider, amount: p.amount, approvedAt: String(p.approved_at), receiptUrl: p.receipt_url }]));
+}
+
+// Toss successUrl → { paymentKey, orderId, amount }: check the amount against our own 결제대기 row, have Toss confirm it,
+// record the payment and move the row to `paid`. Returns our row id.
+export async function payToss(fid: number, d: Record<string, unknown>, table: "orders" | "reservations", paid: string): Promise<number> {
+  const tossId = str(d.orderId, 64);
+  const id = numId(tossId.split("-")[0]);
+  const amount = Number(d.amount);
+  const [row] = await q(`SELECT total, status FROM ${table} WHERE id = ? AND franchise_id = ?`, [id, fid]);
+  if (!row) throw bad("주문을 찾을 수 없습니다.", 404);
+  if (row.status !== "결제대기") throw bad("이미 결제가 처리된 주문입니다.", 409);
+  if (row.total !== amount) throw bad("결제 금액이 주문 금액과 다릅니다.");
+  const res = await fetch("https://api.tosspayments.com/v1/payments/confirm", {
+    method: "POST",
+    headers: { authorization: `Basic ${Buffer.from(env("TOSS_SECRET_KEY") + ":").toString("base64")}`, "content-type": "application/json" },
+    body: JSON.stringify({ paymentKey: str(d.paymentKey, 200), orderId: tossId, amount }),
+  });
+  const p = await res.json().catch(() => ({}));
+  if (!res.ok) throw bad(p.message ?? "결제 승인에 실패했습니다.");
+  // ponytail: 가상계좌 (입금 대기) needs a deposit webhook; until then it is refused here and simply expires unpaid
+  if (p.status !== "DONE") throw bad("가상계좌(무통장입금)는 지원하지 않습니다. 다른 결제수단을 선택해주세요.");
+  await tx(async (c) => {
+    await exec(
+      `INSERT INTO payments (franchise_id, ${table === "orders" ? "order_id" : "reservation_id"}, payment_key, toss_order_id, method, provider, amount, approved_at, receipt_url) VALUES (?,?,?,?,?,?,?,?,?)`,
+      // approvedAt is "2026-11-17T14:03:11+09:00": the first 19 chars are already Korean time
+      [fid, id, p.paymentKey, tossId, str(p.method, 30), str(p.easyPay?.provider, 50), p.totalAmount, String(p.approvedAt).slice(0, 19).replace("T", " "), str(p.receipt?.url, 500)],
+      c,
+    );
+    await exec(`UPDATE ${table} SET status = ? WHERE id = ? AND status = '결제대기'`, [paid, id], c);
+  });
+  return id;
+}
+
 export async function loadReservations(fid: number, full: boolean, onlyId?: number): Promise<Reservation[]> {
-  const rows = await q(`SELECT * FROM reservations WHERE franchise_id = ? ${onlyId ? "AND id = ?" : ""} ORDER BY id`, onlyId ? [fid, onlyId] : [fid]);
+  const rows = await q(`SELECT * FROM reservations WHERE franchise_id = ? ${onlyId ? "AND id = ?" : "AND status <> '결제대기'"} ORDER BY id`, onlyId ? [fid, onlyId] : [fid]);
   const items = await q("SELECT i.* FROM reservation_items i JOIN reservations r ON r.id = i.reservation_id WHERE r.franchise_id = ? ORDER BY i.id", [fid]);
+  const pays = full ? await loadPayments(fid, "reservation_id") : new Map<number, Payment>();
   return rows.map((r) => ({
+    payment: pays.get(r.id),
     id: full ? resId(r.id) : "",
     userId: full && r.member_id ? String(r.member_id) : undefined,
     pickupDate: r.pickup_date,
@@ -178,7 +216,9 @@ export async function loadReservations(fid: number, full: boolean, onlyId?: numb
 export async function loadOrders(fid: number, onlyId?: number): Promise<Order[]> {
   const rows = await q(`SELECT * FROM orders WHERE franchise_id = ? ${onlyId ? "AND id = ?" : "AND status <> '결제대기'"} ORDER BY id`, onlyId ? [fid, onlyId] : [fid]);
   const items = await q("SELECT i.* FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.franchise_id = ? ORDER BY i.id", [fid]);
+  const pays = await loadPayments(fid, "order_id");
   return rows.map((r) => ({
+    payment: pays.get(r.id),
     id: orderId(r.id),
     userId: r.member_id ? String(r.member_id) : "guest",
     orderedAt: String(r.ordered_at).slice(0, 10),

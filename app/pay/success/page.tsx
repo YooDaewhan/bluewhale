@@ -4,13 +4,16 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import type { Reservation } from "../../basket-data";
+import { Summary } from "../../basket/summary";
 import type { Order } from "../../order-data";
 import { useStore, won } from "../../store";
 
 // Toss redirects here with ?paymentKey&orderId&amount; the server checks the amount and confirms with Toss.
+// Delivery orders (BW…) and pickup reservations (RS…) both land here.
 export default function PaySuccess() {
   const { ready, confirmPayment, clearCart } = useStore();
-  const [order, setOrder] = useState<Order | null>(null);
+  const [done, setDone] = useState<{ order?: Order; reservation?: Reservation } | null>(null);
   const [error, setError] = useState("");
   const sent = useRef(false); // confirm exactly once (dev StrictMode re-runs effects)
 
@@ -19,9 +22,9 @@ export default function PaySuccess() {
     sent.current = true;
     const q = new URLSearchParams(location.search);
     confirmPayment({ paymentKey: q.get("paymentKey") ?? "", orderId: q.get("orderId") ?? "", amount: Number(q.get("amount")) })
-      .then((o) => {
-        setOrder(o);
-        clearCart();
+      .then((r) => {
+        setDone(r);
+        if (r.order) clearCart();
       })
       .catch((e: Error) => setError(e.message));
   }, [ready, confirmPayment, clearCart]);
@@ -31,12 +34,27 @@ export default function PaySuccess() {
       <div className="px-4 py-24 text-center">
         <p className="font-serif text-2xl">결제를 완료하지 못했습니다</p>
         <p className="mt-2 text-sm text-coral-500">{error}</p>
-        <Link href="/cart" className="btn mt-6 inline-block">장바구니로 돌아가기</Link>
+        <Link href="/" className="btn mt-6 inline-block">홈으로</Link>
       </div>
     );
 
-  if (!order) return <p className="px-4 py-24 text-center text-ink-900/60">결제를 확인하고 있어요…</p>;
+  if (!done) return <p className="px-4 py-24 text-center text-ink-900/60">결제를 확인하고 있어요…</p>;
 
+  if (done.reservation)
+    return (
+      <div className="mx-auto max-w-xl px-4 py-20 text-center">
+        <img src="/brand/whale-flower.webp" alt="" className="mx-auto h-36 w-auto" />
+        <p className="eyebrow mt-8">Reservation Confirmed</p>
+        <h1 className="mt-3 font-serif text-4xl">결제와 예약이 완료되었습니다</h1>
+        <p className="mt-3 text-sm text-ink-600">픽업 시간에 맞춰 바구니를 준비해 두겠습니다.</p>
+        <Summary r={done.reservation} />
+        <div className="mt-8 flex justify-center gap-3">
+          <Link href="/" className="btn">홈으로</Link>
+        </div>
+      </div>
+    );
+
+  const order = done.order!;
   return (
     <div className="mx-auto max-w-lg px-4 py-16 text-center">
       <img src="/brand/mascot.webp" alt="" className="mx-auto h-48 w-auto" />

@@ -4,7 +4,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { EXTRAS, MESSAGES, PICKUP_TIMES, RIBBON_SAMPLE, WRAPS, basketMeta, basketTotal, type ExtraId, type Reservation, type SizeId, type WrapId } from "../basket-data";
-import { useStore, won } from "../store";
+import { useStore, won, type Pay } from "../store";
+import { TossPay } from "../toss-pay";
 import { Summary } from "./summary";
 
 const CUSTOM = "직접 입력";
@@ -21,6 +22,8 @@ export default function BasketOrderPage() {
   const [time, setTime] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState<Reservation | null>(null);
+  const [payNow, setPayNow] = useState(true);
+  const [pay, setPay] = useState<(Pay & { name: string; phone: string }) | null>(null);
   const [compact, setCompact] = useState(false);
   const [addons, setAddons] = useState<Record<SizeId, string[]>>({}); // product-specific options per line
 
@@ -77,19 +80,13 @@ export default function BasketOrderPage() {
     if (!message) return fail("바구니에 들어갈 문구를 입력해주세요.", "step-3");
     if (!date || !time) return fail("픽업 날짜와 시간을 선택해주세요.", "step-4");
     // the server prices the reservation from its own menu; `total` here is only the preview
-    addReservation({
-      pickupDate: date,
-      pickupTime: time,
-      name: String(f.get("name")).trim(),
-      phone: String(f.get("phone")).trim(),
-      memo: String(f.get("memo") ?? "").trim(),
-      items,
-      wrap,
-      extras,
-      message,
-    }).then(
+    const name = String(f.get("name")).trim();
+    const phone = String(f.get("phone")).trim();
+    setError("");
+    addReservation({ pickupDate: date, pickupTime: time, name, phone, memo: String(f.get("memo") ?? "").trim(), items, wrap, extras, message, payNow }).then(
       (r) => {
-        setDone(r);
+        if (r.pay) return setPay({ ...r.pay, name, phone }); // the Toss widget takes over; /pay/success shows the result
+        setDone(r.reservation!);
         scrollTo({ top: 0 });
       },
       (err: Error) => setError(err.message),
@@ -324,8 +321,25 @@ export default function BasketOrderPage() {
               <span className="font-serif text-3xl">{won(total)}</span>
             </div>
             {error && <p className="mt-4 text-sm text-coral-500">{error}</p>}
-            <button className="btn mt-6 w-full">픽업 예약하기</button>
-            <p className="mt-3 text-center text-[11px] text-ink-900/40">결제는 픽업 시 매장에서 진행됩니다.</p>
+            {pay ? (
+              <TossPay pay={pay} onBack={() => setPay(null)} />
+            ) : (
+              <>
+                <fieldset className="mt-6 grid grid-cols-2 gap-2 text-sm">
+                  <legend className="eyebrow mb-2">결제 방법</legend>
+                  {([[true, "지금 결제"], [false, "매장에서 결제"]] as const).map(([v, label]) => (
+                    <label key={label} className={`cursor-pointer border px-3 py-2 text-center ${payNow === v ? "border-ink-950 bg-ink-950 text-ivory" : "border-ink-900/15"}`}>
+                      <input type="radio" name="payNow" className="sr-only" checked={payNow === v} onChange={() => setPayNow(v)} />
+                      {label}
+                    </label>
+                  ))}
+                </fieldset>
+                <button className="btn mt-4 w-full">{payNow ? `${won(total)} 결제하고 예약하기` : "픽업 예약하기"}</button>
+                <p className="mt-3 text-center text-[11px] text-ink-900/40">
+                  {payNow ? "카드 · 간편결제 · 계좌이체로 미리 결제합니다." : "결제는 픽업 시 매장에서 진행됩니다."}
+                </p>
+              </>
+            )}
           </div>
         </aside>
       </form>

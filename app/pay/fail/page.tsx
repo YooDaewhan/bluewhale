@@ -12,8 +12,8 @@ export default function PayFail() {
       <Suspense>
         <Message />
       </Suspense>
-      <p className="mt-1 text-sm text-ink-900/60">장바구니는 그대로 있어요. 다시 시도해 주세요.</p>
-      <Link href="/cart" className="btn mt-6 inline-block">장바구니로 돌아가기</Link>
+      <p className="mt-1 text-sm text-ink-900/60">결제되지 않았으니 다시 시도해 주세요.</p>
+      <Link href="/" className="btn mt-6 inline-block">홈으로</Link>
     </div>
   );
 }

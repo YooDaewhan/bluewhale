@@ -1,5 +1,5 @@
 import { EXTRAS, PICKUP_TIMES, WRAPS, basketTotal, type BasketLine, type ExtraId, type ReservationStatus, type WrapId } from "../../basket-data";
-import { api, bad, exec, getTenant, loadBaskets, loadReservations, numId, q, requireAdmin, str, tx } from "../../server";
+import { api, bad, exec, getTenant, loadBaskets, loadReservations, numId, payToss, q, requireAdmin, str, tx } from "../../server";
 
 const STATUSES: ReservationStatus[] = ["예약", "준비완료", "픽업완료", "취소"];
 
@@ -29,10 +29,11 @@ export const POST = api(async (req) => {
   const clean: BasketLine[] = lines.map((l) => ({ size: l.b.id, qty: l.qty, addons: l.addons.map((a) => a.id) }));
   const total = basketTotal(clean, wrap, extras, baskets);
 
+  const payNow = d.payNow === true; // 지금 결제 → 결제대기 until Toss confirms (PUT); otherwise 픽업 시 매장 결제
   const id = await tx(async (c) => {
     const r = await exec(
-      "INSERT INTO reservations (franchise_id, pickup_date, pickup_time, name, phone, wrap, extras, message, memo, total) VALUES (?,?,?,?,?,?,?,?,?,?)",
-      [t.id, d.pickupDate, d.pickupTime, name, phone, wrap, JSON.stringify(extras), str(d.message, 255), str(d.memo, 500), total],
+      "INSERT INTO reservations (franchise_id, pickup_date, pickup_time, name, phone, wrap, extras, message, memo, total, status) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+      [t.id, d.pickupDate, d.pickupTime, name, phone, wrap, JSON.stringify(extras), str(d.message, 255), str(d.memo, 500), total, payNow ? "결제대기" : "예약"],
       c,
     );
     for (const l of lines)
@@ -43,6 +44,17 @@ export const POST = api(async (req) => {
       );
     return r.insertId;
   });
+  if (payNow) {
+    const orderName = lines[0].b.ko + (lines.length > 1 ? ` 외 ${lines.length - 1}건` : "");
+    return { pay: { orderId: `RS${String(id).padStart(8, "0")}-${Date.now().toString(36)}`, orderName, amount: total } };
+  }
+  return { reservation: (await loadReservations(t.id, true, id))[0] };
+});
+
+// Toss successUrl for a reservation (see payToss)
+export const PUT = api(async (req) => {
+  const t = await getTenant();
+  const id = await payToss(t.id, await req.json(), "reservations", "예약");
   return { reservation: (await loadReservations(t.id, true, id))[0] };
 });
 

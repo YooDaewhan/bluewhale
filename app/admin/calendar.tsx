@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { EXTRAS, WRAPS, type Reservation, type ReservationStatus } from "../basket-data";
 import { basketName, lineText, useStore, won } from "../store";
+import { DetailButton, payRows } from "./detail";
 import ExcelButton from "./excel-button";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
@@ -149,7 +150,25 @@ export default function ReservationCalendar() {
                 </p>
                 <p className="mt-1 text-xs">문구 “{r.message}”</p>
                 {r.memo && <p className="mt-1 text-xs text-coral-500">요청: {r.memo}</p>}
-                <p className="mt-1 text-xs text-ink-900/50">{r.id} · {won(r.total)}</p>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <p className="text-xs text-ink-900/50">
+                    {r.id} · {won(r.total)} · <span className={r.payment ? "text-brand" : "text-coral-500"}>{r.payment ? "결제완료" : "매장 결제"}</span>
+                  </p>
+                  <DetailButton
+                    title={`예약 ${r.id}`}
+                    rows={[
+                      ["상태", r.status],
+                      ["픽업", `${r.pickupDate.replaceAll("-", ".")} ${r.pickupTime}`],
+                      ["예약자", `${r.name} · ${r.phone}`],
+                      ["바구니", r.items.map((l) => lineText(baskets, l)).join(", ")],
+                      ["포장", [WRAPS.find((w) => w.id === r.wrap)!.name, ...r.extras.map((e) => EXTRAS.find((x) => x.id === e)!.name)].join(" · ")],
+                      ["문구", `“${r.message}”`],
+                      ["요청사항", r.memo || "-"],
+                      ["예약 금액", won(r.total)],
+                      ...payRows(r.payment, "픽업 시 매장 결제 (미결제)"),
+                    ]}
+                  />
+                </div>
               </li>
             ))}
           </ul>

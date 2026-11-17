@@ -99,10 +99,11 @@ type Store = ServerState & {
   addToCart: (productId: number, kg: number) => void;
   setKg: (productId: number, kg: number) => void;
   clearCart: () => void;
-  addReservation: (r: Omit<Reservation, "id" | "status" | "total">) => Promise<Reservation>;
+  // payNow → { pay } for the Toss widget (reservation saved unpaid); otherwise { reservation } (pay in store)
+  addReservation: (r: Omit<Reservation, "id" | "status" | "total"> & { payNow: boolean }) => Promise<{ reservation?: Reservation; pay?: Pay }>;
   setReservationStatus: (id: string, status: ReservationStatus) => void;
   addOrder: (o: Pick<Order, "name" | "phone" | "address" | "message"> & { lines: CartItem[] }) => Promise<Pay>; // saved unpaid
-  confirmPayment: (p: { paymentKey: string; orderId: string; amount: number }) => Promise<Order>; // Toss successUrl params
+  confirmPayment: (p: { paymentKey: string; orderId: string; amount: number }) => Promise<{ order?: Order; reservation?: Reservation }>; // Toss successUrl params
   shipOrder: (id: string, carrier: string, tracking: string) => void;
   setOrderStatus: (id: string, status: OrderStatus) => void;
   uploadImage: (file: File) => Promise<string>; // → "/uploads/<tenant>/<file>.jpg"
@@ -206,9 +207,9 @@ function TenantStore({ tenant, children }: { tenant: string | null; children: Re
       setCart((c) => (kg <= 0 ? c.filter((i) => i.productId !== productId) : c.map((i) => (i.productId === productId ? { ...i, kg } : i)))),
     clearCart: () => setCart([]),
     async addReservation(data) {
-      const { reservation } = await call<{ reservation: Reservation }>(t, "/api/reservations", "POST", data);
-      setS((x) => ({ ...x, reservations: [...x.reservations, reservation] }));
-      return reservation;
+      const r = await call<{ reservation?: Reservation; pay?: Pay }>(t, "/api/reservations", "POST", data);
+      if (r.reservation) setS((x) => ({ ...x, reservations: [...x.reservations, r.reservation!] }));
+      return r;
     },
     setReservationStatus(id, status) {
       patch({ reservations: s.reservations.map((x) => (x.id === id ? { ...x, status } : x)) });
@@ -217,9 +218,8 @@ function TenantStore({ tenant, children }: { tenant: string | null; children: Re
     async addOrder(data) {
       return (await call<{ pay: Pay }>(t, "/api/orders", "POST", data)).pay;
     },
-    async confirmPayment(p) {
-      return (await call<{ order: Order }>(t, "/api/orders", "PUT", p)).order;
-    },
+    // RS… = pickup reservation, BW… = delivery order (see the POST routes)
+    confirmPayment: (p) => call(t, p.orderId.startsWith("RS") ? "/api/reservations" : "/api/orders", "PUT", p),
     shipOrder(id, carrier, tracking) {
       patch({ orders: s.orders.map((o) => (o.id === id ? { ...o, carrier, tracking, shippedAt: today, status: "발송완료" } : o)) });
       call(t, "/api/orders", "PATCH", { id, carrier, tracking }).catch(fail);

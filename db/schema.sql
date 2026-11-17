@@ -147,7 +147,7 @@ CREATE TABLE IF NOT EXISTS reservations (
   message      VARCHAR(255) NOT NULL DEFAULT '',         -- 리본 문구
   memo         VARCHAR(500) NOT NULL DEFAULT '',
   total        INT UNSIGNED NOT NULL,
-  status       ENUM('예약','준비완료','픽업완료','취소') NOT NULL DEFAULT '예약',
+  status       ENUM('결제대기','예약','준비완료','픽업완료','취소') NOT NULL DEFAULT '예약', -- 결제대기 = 온라인 결제 전 (목록에 안 보임)
   created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY (franchise_id, pickup_date),
   FOREIGN KEY (franchise_id) REFERENCES franchises(id) ON DELETE CASCADE,
@@ -190,6 +190,7 @@ CREATE TABLE IF NOT EXISTS orders (
 
 -- 기존 DB용 (여러 번 실행해도 같은 결과)
 ALTER TABLE orders MODIFY status ENUM('결제대기','결제완료','발송완료','배송완료') NOT NULL DEFAULT '결제대기';
+ALTER TABLE reservations MODIFY status ENUM('결제대기','예약','준비완료','픽업완료','취소') NOT NULL DEFAULT '예약';
 
 CREATE TABLE IF NOT EXISTS order_items (
   id           INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -201,6 +202,25 @@ CREATE TABLE IF NOT EXISTS order_items (
   price_per_kg INT UNSIGNED NOT NULL,
   FOREIGN KEY (order_id)   REFERENCES orders(id)   ON DELETE CASCADE,
   FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 토스페이먼츠 승인 기록 (택배 주문·픽업 예약 공통). 매장 결제 예약과 연동 이전 주문은 행이 없다.
+CREATE TABLE IF NOT EXISTS payments (
+  id             INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  franchise_id   INT UNSIGNED NOT NULL,
+  order_id       INT UNSIGNED NULL UNIQUE,
+  reservation_id INT UNSIGNED NULL UNIQUE,
+  payment_key    VARCHAR(200) NOT NULL UNIQUE,           -- 취소·조회할 때 토스에 넘기는 키
+  toss_order_id  VARCHAR(64)  NOT NULL,                  -- 토스에 보낸 주문번호 (BW00000012-xxxx / RS00000003-xxxx)
+  method         VARCHAR(30)  NOT NULL,                  -- 카드 / 간편결제 / 계좌이체 / 휴대폰
+  provider       VARCHAR(50)  NOT NULL DEFAULT '',       -- 간편결제사 (토스페이, 카카오페이 …)
+  amount         INT UNSIGNED NOT NULL,
+  approved_at    DATETIME     NOT NULL,                  -- 한국 시간
+  receipt_url    VARCHAR(500) NOT NULL DEFAULT '',
+  KEY (franchise_id),
+  FOREIGN KEY (franchise_id)   REFERENCES franchises(id)   ON DELETE CASCADE,
+  FOREIGN KEY (order_id)       REFERENCES orders(id)       ON DELETE CASCADE,
+  FOREIGN KEY (reservation_id) REFERENCES reservations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ── 기본 데이터: 본사 + 2026 가격표 바구니 (이미 있으면 건너뜀) ──
