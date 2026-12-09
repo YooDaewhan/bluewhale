@@ -7,6 +7,7 @@ import { DetailButton, payRows, type DetailRow } from "./detail";
 import ExcelButton from "./excel-button";
 
 const STATUS_CLS: Record<OrderStatus, string> = {
+  입금대기: "bg-coral-500/10 text-coral-500",
   결제완료: "bg-gold-300/70 text-ink-950",
   발송완료: "bg-brand/15 text-brand",
   배송완료: "bg-ink-900/10 text-ink-900/50",
@@ -100,10 +101,13 @@ function OrderRow({ o }: { o: Order }) {
                 ["배송지", o.address],
                 ["배송 메시지", o.message],
                 ["주문 금액", won(o.total)],
-                ...payRows(o.payment, "결제 기록 없음 (토스 연동 이전 주문)"),
+                ...payRows(o.payment, o.status === "입금대기" ? "무통장입금 (입금 확인 전)" : "무통장입금"),
                 ...(o.tracking ? ([["송장", `${o.carrier} ${o.tracking} (${o.shippedAt?.replaceAll("-", ".")} 발송)`]] as DetailRow[]) : []),
               ]}
             />
+            {o.status === "입금대기" && (
+              <button className="border border-ink-950 px-3 py-2 text-xs hover:bg-ink-950 hover:text-ivory" onClick={() => setOrderStatus(o.id, "결제완료")}>입금 확인</button>
+            )}
             {o.status === "결제완료" && !editing && (
               <button className="btn !py-2" onClick={() => setEditing(true)}>발송</button>
             )}

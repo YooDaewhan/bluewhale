@@ -12,7 +12,7 @@ export function Summary({ r }: { r: Reservation }) {
     ["포장", [w.name, ...r.extras.map((e) => EXTRAS.find((x) => x.id === e)!.name)].join(" · ")],
     ["문구", `“${r.message}”`],
     ...(r.memo ? ([["요청사항", r.memo]] as [string, string][]) : []),
-    r.payment ? ["결제금액", `${won(r.total)} (결제완료)`] : ["결제예정", `${won(r.total)} · 픽업 시 매장 결제`],
+    r.payment ? ["결제금액", `${won(r.total)} (결제완료)`] : ["결제예정", `${won(r.total)} · ${r.status === "입금대기" ? "무통장입금" : "픽업 시 매장 결제"}`],
   ];
   return (
     <dl className="mt-8 divide-y divide-ink-900/10 border-y border-ink-900/10 text-left text-sm">

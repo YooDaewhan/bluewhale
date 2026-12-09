@@ -7,8 +7,9 @@ import { DetailButton, payRows } from "./detail";
 import ExcelButton from "./excel-button";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
-const STATUSES: ReservationStatus[] = ["예약", "준비완료", "픽업완료", "취소"];
+const STATUSES: ReservationStatus[] = ["입금대기", "예약", "준비완료", "픽업완료", "취소"];
 const STATUS_CLS: Record<ReservationStatus, string> = {
+  입금대기: "bg-coral-500/10 text-coral-500",
   예약: "bg-gold-300/70 text-ink-950",
   준비완료: "bg-brand/15 text-brand",
   픽업완료: "bg-ink-900/10 text-ink-900/50",
@@ -152,7 +153,7 @@ export default function ReservationCalendar() {
                 {r.memo && <p className="mt-1 text-xs text-coral-500">요청: {r.memo}</p>}
                 <div className="mt-1 flex items-center justify-between gap-2">
                   <p className="text-xs text-ink-900/50">
-                    {r.id} · {won(r.total)} · <span className={r.payment ? "text-brand" : "text-coral-500"}>{r.payment ? "결제완료" : "매장 결제"}</span>
+                    {r.id} · {won(r.total)} · <span className={r.payment ? "text-brand" : "text-coral-500"}>{r.payment ? "결제완료" : r.status === "입금대기" ? "무통장입금" : "매장 결제"}</span>
                   </p>
                   <DetailButton
                     title={`예약 ${r.id}`}
@@ -165,7 +166,7 @@ export default function ReservationCalendar() {
                       ["문구", `“${r.message}”`],
                       ["요청사항", r.memo || "-"],
                       ["예약 금액", won(r.total)],
-                      ...payRows(r.payment, "픽업 시 매장 결제 (미결제)"),
+                      ...payRows(r.payment, r.status === "입금대기" ? "무통장입금 (입금 확인 전)" : "픽업 시 매장 결제"),
                     ]}
                   />
                 </div>

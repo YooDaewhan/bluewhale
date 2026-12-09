@@ -8,7 +8,7 @@ export const GET = api(async () => {
   const [products, baskets, slides, reservations] = await Promise.all([loadProducts(t.id), loadBaskets(t.id), loadSlides(t.id), loadReservations(t.id, !!user)]);
   return {
     tenant: t.slug,
-    settings: { fruitsEnabled: t.fruitsEnabled },
+    settings: { fruitsEnabled: t.fruitsEnabled, bankAccount: process.env.BANK_ACCOUNT ?? "" },
     products,
     baskets,
     slides,

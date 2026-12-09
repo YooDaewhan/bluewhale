@@ -86,27 +86,23 @@ test("reservation and order are priced by the server, then handled by the admin"
   assert.equal((await api("/api/state")).data.reservations.find((x) => x.id === r.data.reservation.id).status, "취소");
 });
 
-// a real Toss approval needs the widget, so this only checks what happens before it: priced by the server,
-// hidden until paid, and a wrong amount or a made-up paymentKey never marks it paid
-test("pay-now orders and reservations wait for Toss", async () => {
+// 무통장입금: priced by the server, listed as 입금대기, and only an admin moves it on
+test("bank-transfer orders and reservations wait as 입금대기", async () => {
   const p = (await api("/api/state")).data.products.at(-1);
-  const o = (await api("/api/orders", "POST", { name: "테스트", phone: "010-0000-0000", address: "(00000) 테스트", message: "-", lines: [{ productId: p.id, kg: 2 }], total: 1 }, { auth: false })).data.pay;
-  assert.equal(o.amount, p.pricePerKg * 2 + (p.pricePerKg * 2 >= 50000 ? 0 : 3500));
-  assert.match(o.orderId, /^BW\d{8}-\w+$/);
+  const o = (await api("/api/orders", "POST", { name: "테스트", phone: "010-0000-0000", address: "(00000) 테스트", message: "-", lines: [{ productId: p.id, kg: 2 }], total: 1 }, { auth: false })).data.order;
+  assert.equal(o.total, p.pricePerKg * 2 + (p.pricePerKg * 2 >= 50000 ? 0 : 3500));
+  assert.equal(o.status, "입금대기");
   const r = (await api("/api/reservations", "POST", {
     pickupDate: "2099-01-02", pickupTime: "11:00", name: "테스트", phone: "010-0000-0000", memo: "", message: "축하합니다",
-    items: [{ size: "chilling-bag", qty: 1 }], wrap: "basic", extras: [], payNow: true,
-  }, { auth: false })).data.pay;
-  assert.deepEqual([r.amount, r.orderId.slice(0, 2)], [20000, "RS"]);
+    items: [{ size: "chilling-bag", qty: 1 }], wrap: "basic", extras: [], payMethod: "무통장입금",
+  }, { auth: false })).data.reservation;
+  assert.deepEqual([r.total, r.status], [20000, "입금대기"]);
 
-  for (const [path, x] of [["/api/orders", o], ["/api/reservations", r]]) {
-    const wrong = await api(path, "PUT", { paymentKey: "fake", orderId: x.orderId, amount: x.amount - 1 }, { auth: false });
-    assert.equal(wrong.data.error, "결제 금액이 주문 금액과 다릅니다.");
-    assert.equal((await api(path, "PUT", { paymentKey: "fake", orderId: x.orderId, amount: x.amount }, { auth: false })).status, 400); // Toss refuses it
-  }
+  assert.equal((await api("/api/orders", "PATCH", { id: o.id, status: "결제완료" }, { auth: false })).status, 401);
+  assert.equal((await api("/api/orders", "PATCH", { id: o.id, status: "결제완료" })).status, 200);
   const s = (await api("/api/state")).data;
-  assert.equal(s.orders.some((x) => x.id === o.orderId.split("-")[0]), false);
-  assert.equal(s.reservations.some((x) => x.id === `R-${Number(r.orderId.slice(2, 10))}`), false);
+  assert.equal(s.orders.find((x) => x.id === o.id).status, "결제완료");
+  assert.equal(s.reservations.find((x) => x.id === r.id).status, "입금대기");
 });
 
 test("a new franchise gets a copy of the HQ menu, its own admin, and nothing else", async () => {

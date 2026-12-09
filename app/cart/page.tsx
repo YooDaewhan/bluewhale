@@ -4,17 +4,17 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { FREE_SHIPPING_OVER, shippingFee } from "../order-data";
-import { FruitImage, useStore, won, type Pay } from "../store";
-import { TossPay } from "../toss-pay";
+import { FREE_SHIPPING_OVER, shippingFee, type Order } from "../order-data";
+import { BankNotice } from "../bank-notice";
+import { FruitImage, useStore, won } from "../store";
 
 const MESSAGES = ["문 앞에 놓아주세요", "경비실에 맡겨주세요", "배송 전 연락 부탁드려요", "파손 주의 부탁드립니다", "직접 입력"];
 
 export default function CartPage() {
-  const { ready, products, cart, setKg, addOrder } = useStore();
+  const { ready, products, cart, setKg, clearCart, addOrder } = useStore();
   const [error, setError] = useState("");
   const [msgPreset, setMsgPreset] = useState(MESSAGES[0]);
-  const [pay, setPay] = useState<(Pay & { name: string; phone: string }) | null>(null);
+  const [done, setDone] = useState<Order | null>(null);
 
   const lines = cart
     .map((i) => ({ ...i, p: products.find((p) => p.id === i.productId) }))
@@ -29,18 +29,48 @@ export default function CartPage() {
     const f = new FormData(e.currentTarget);
     setError("");
     try {
-      const p = await addOrder({
+      const o = await addOrder({
         name: String(f.get("name")),
         phone: String(f.get("phone")),
         address: `(${f.get("zip")}) ${f.get("addr1")} ${f.get("addr2")}`.trim(),
         message: msgPreset === "직접 입력" ? String(f.get("customMsg") || "-") : msgPreset,
         lines: lines.map((l) => ({ productId: l.p!.id, kg: l.kg })),
       });
-      setPay({ ...p, name: String(f.get("name")), phone: String(f.get("phone")) });
+      setDone(o);
+      clearCart();
+      scrollTo({ top: 0 });
     } catch (err) {
       setError((err as Error).message);
     }
   }
+
+  if (done)
+    return (
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
+        <img src="/brand/mascot.webp" alt="" className="mx-auto h-48 w-auto" />
+        <h1 className="mt-4 font-serif text-3xl">Thank you — 주문이 접수되었습니다</h1>
+        <p className="mt-1 text-sm text-ink-900/60">입금이 확인되면 발송하고, 연락처로 송장번호를 안내해 드립니다.</p>
+        <BankNotice amount={done.total} />
+        <dl className="mt-6 space-y-2 rounded-sm bg-white p-6 text-left text-sm border border-ink-900/10">
+          {[
+            ["주문번호", done.id],
+            ["받는 분", `${done.name} · ${done.phone}`],
+            ["배송지", done.address],
+            ["배송 메시지", done.message],
+            ["상품", done.lines.map((l) => `${l.emoji} ${l.name} ${l.kg}kg`).join(", ")],
+            ["결제금액", `${won(done.total)} (무통장입금)`],
+          ].map(([k, v]) => (
+            <div key={k} className="flex gap-4">
+              <dt className="w-24 shrink-0 text-ink-900/50">{k}</dt>
+              <dd className="font-medium">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="mt-6 flex justify-center gap-3">
+          <Link href="/" className="btn">쇼핑 계속하기</Link>
+        </div>
+      </div>
+    );
 
   if (!ready) return null;
 
@@ -68,9 +98,9 @@ export default function CartPage() {
               {/* mobile: drops to its own row under the name */}
               <div className="flex w-full items-center justify-between gap-4 sm:w-auto">
                 <div className="flex items-center gap-1">
-                  <button className="h-8 w-8 rounded-full bg-ink-900/5" disabled={!!pay} onClick={() => setKg(p!.id, kg - 1)} aria-label="1kg 빼기">−</button>
+                  <button className="h-8 w-8 rounded-full bg-ink-900/5" onClick={() => setKg(p!.id, kg - 1)} aria-label="1kg 빼기">−</button>
                   <span className="w-12 text-center font-semibold">{kg}kg</span>
-                  <button className="h-8 w-8 rounded-full bg-ink-900/5" disabled={!!pay} onClick={() => setKg(p!.id, kg + 1)} aria-label="1kg 더하기">+</button>
+                  <button className="h-8 w-8 rounded-full bg-ink-900/5" onClick={() => setKg(p!.id, kg + 1)} aria-label="1kg 더하기">+</button>
                 </div>
                 <p className="whitespace-nowrap text-right font-bold sm:w-24">{won(p!.pricePerKg * kg)}</p>
               </div>
@@ -89,7 +119,6 @@ export default function CartPage() {
             <Row k="결제예정" v={won(total)} bold />
           </div>
 
-          {pay ? <TossPay pay={pay} onBack={() => setPay(null)} /> : (
           <form onSubmit={submit} className="mt-4 space-y-2.5">
               <input name="name" className="field" placeholder="받는 분" required />
               <input name="phone" className="field" type="tel" placeholder="연락처 (010-0000-0000)" pattern="[0-9\-]{9,13}" required />
@@ -105,9 +134,9 @@ export default function CartPage() {
               {msgPreset === "직접 입력" && (
                 <textarea name="customMsg" className="field" rows={2} maxLength={100} placeholder="배송 기사님께 전할 메시지 (100자)" />
               )}
-              <button className="btn w-full py-3">{won(total)} 주문하기</button>
+              <button className="btn w-full py-3">{won(total)} 주문하기 (무통장입금)</button>
+              <p className="text-center text-[11px] text-ink-900/40">주문 후 안내되는 계좌로 입금해 주세요.</p>
             </form>
-          )}
           {error && <p className="mt-3 text-sm text-coral-500">{error}</p>}
         </div>
       </aside>

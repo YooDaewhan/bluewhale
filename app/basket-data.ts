@@ -74,7 +74,7 @@ export const MESSAGES = ["늘 고맙습니다", "축하합니다", "건강하세
 export const PICKUP_TIMES = ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"];
 
 export type BasketLine = { size: SizeId; qty: number; addons?: string[] }; // addons: BasketAddon ids of that product
-export type ReservationStatus = "예약" | "준비완료" | "픽업완료" | "취소";
+export type ReservationStatus = "입금대기" | "예약" | "준비완료" | "픽업완료" | "취소"; // 입금대기 = 무통장입금 확인 전
 export type Reservation = {
   payment?: import("./order-data").Payment; // online payment; absent = 픽업 시 매장 결제 (admin only)
   userId?: string; // member id when booked while logged in

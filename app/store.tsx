@@ -6,7 +6,9 @@ import type { Member } from "./member-data";
 import type { Order, OrderStatus } from "./order-data";
 import { HQ, resolveTenant, tkey } from "./tenant";
 
-export type Settings = { fruitsEnabled: boolean }; // per tenant: show the individual-fruit section on the storefront
+// fruitsEnabled: per tenant, show the individual-fruit section. bankAccount: 무통장입금 계좌 (BANK_ACCOUNT env, one for the brand)
+export type PayMethod = "무통장입금" | "예약접수";
+export type Settings = { fruitsEnabled: boolean; bankAccount: string };
 
 export type Product = {
   id: number;
@@ -57,8 +59,6 @@ export function usePersisted<T>(key: string, initial: T) {
   return [value, setValue, ready] as const;
 }
 
-export type Pay = { orderId: string; orderName: string; amount: number }; // what the Toss widget needs
-
 // JSON call to our API. x-tenant carries the ?tenant= test switch (ignored by the server on real subdomains).
 async function call<T = unknown>(tenant: string, path: string, method = "GET", body?: unknown): Promise<T> {
   const form = body instanceof FormData;
@@ -84,7 +84,7 @@ type ServerState = {
   members: Member[]; // admin only
   franchises: FranchiseRow[]; // HQ admin only
 };
-const EMPTY: ServerState = { tenant: HQ, settings: { fruitsEnabled: false }, products: [], baskets: [], slides: [], reservations: [], user: null, orders: [], members: [], franchises: [] };
+const EMPTY: ServerState = { tenant: HQ, settings: { fruitsEnabled: false, bankAccount: "" }, products: [], baskets: [], slides: [], reservations: [], user: null, orders: [], members: [], franchises: [] };
 
 type Store = ServerState & {
   setSettings: (fn: (s: Settings) => Settings) => void;
@@ -99,11 +99,9 @@ type Store = ServerState & {
   addToCart: (productId: number, kg: number) => void;
   setKg: (productId: number, kg: number) => void;
   clearCart: () => void;
-  // payNow → { pay } for the Toss widget (reservation saved unpaid); otherwise { reservation } (pay in store)
-  addReservation: (r: Omit<Reservation, "id" | "status" | "total"> & { payNow: boolean }) => Promise<{ reservation?: Reservation; pay?: Pay }>;
+  addReservation: (r: Omit<Reservation, "id" | "status" | "total"> & { payMethod: PayMethod }) => Promise<Reservation>;
   setReservationStatus: (id: string, status: ReservationStatus) => void;
-  addOrder: (o: Pick<Order, "name" | "phone" | "address" | "message"> & { lines: CartItem[] }) => Promise<Pay>; // saved unpaid
-  confirmPayment: (p: { paymentKey: string; orderId: string; amount: number }) => Promise<{ order?: Order; reservation?: Reservation }>; // Toss successUrl params
+  addOrder: (o: Pick<Order, "name" | "phone" | "address" | "message"> & { lines: CartItem[] }) => Promise<Order>; // saved as 입금대기
   shipOrder: (id: string, carrier: string, tracking: string) => void;
   setOrderStatus: (id: string, status: OrderStatus) => void;
   uploadImage: (file: File) => Promise<string>; // → "/uploads/<tenant>/<file>.jpg"
@@ -207,19 +205,17 @@ function TenantStore({ tenant, children }: { tenant: string | null; children: Re
       setCart((c) => (kg <= 0 ? c.filter((i) => i.productId !== productId) : c.map((i) => (i.productId === productId ? { ...i, kg } : i)))),
     clearCart: () => setCart([]),
     async addReservation(data) {
-      const r = await call<{ reservation?: Reservation; pay?: Pay }>(t, "/api/reservations", "POST", data);
-      if (r.reservation) setS((x) => ({ ...x, reservations: [...x.reservations, r.reservation!] }));
-      return r;
+      const { reservation } = await call<{ reservation: Reservation }>(t, "/api/reservations", "POST", data);
+      setS((x) => ({ ...x, reservations: [...x.reservations, reservation] }));
+      return reservation;
     },
     setReservationStatus(id, status) {
       patch({ reservations: s.reservations.map((x) => (x.id === id ? { ...x, status } : x)) });
       call(t, "/api/reservations", "PATCH", { id, status }).catch(fail);
     },
     async addOrder(data) {
-      return (await call<{ pay: Pay }>(t, "/api/orders", "POST", data)).pay;
+      return (await call<{ order: Order }>(t, "/api/orders", "POST", data)).order;
     },
-    // RS… = pickup reservation, BW… = delivery order (see the POST routes)
-    confirmPayment: (p) => call(t, p.orderId.startsWith("RS") ? "/api/reservations" : "/api/orders", "PUT", p),
     shipOrder(id, carrier, tracking) {
       patch({ orders: s.orders.map((o) => (o.id === id ? { ...o, carrier, tracking, shippedAt: today, status: "발송완료" } : o)) });
       call(t, "/api/orders", "PATCH", { id, carrier, tracking }).catch(fail);

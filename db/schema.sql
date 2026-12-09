@@ -147,7 +147,7 @@ CREATE TABLE IF NOT EXISTS reservations (
   message      VARCHAR(255) NOT NULL DEFAULT '',         -- 리본 문구
   memo         VARCHAR(500) NOT NULL DEFAULT '',
   total        INT UNSIGNED NOT NULL,
-  status       ENUM('결제대기','예약','준비완료','픽업완료','취소') NOT NULL DEFAULT '예약', -- 결제대기 = 온라인 결제 전 (목록에 안 보임)
+  status       ENUM('결제대기','입금대기','예약','준비완료','픽업완료','취소') NOT NULL DEFAULT '예약', -- 입금대기 = 무통장입금 확인 전, 결제대기 = 옛 토스 결제 전 (목록에 안 보임)
   created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY (franchise_id, pickup_date),
   FOREIGN KEY (franchise_id) REFERENCES franchises(id) ON DELETE CASCADE,
@@ -177,7 +177,7 @@ CREATE TABLE IF NOT EXISTS orders (
   address      VARCHAR(255) NOT NULL,
   message      VARCHAR(255) NOT NULL DEFAULT '',
   total        INT UNSIGNED NOT NULL,
-  status       ENUM('결제대기','결제완료','발송완료','배송완료') NOT NULL DEFAULT '결제대기', -- 결제대기 = 토스 승인 전 (목록에 안 보임)
+  status       ENUM('결제대기','입금대기','결제완료','발송완료','배송완료') NOT NULL DEFAULT '입금대기', -- 입금대기 = 무통장입금 확인 전, 결제대기 = 옛 토스 결제 전 (목록에 안 보임)
   carrier      VARCHAR(30)  NULL,
   tracking     VARCHAR(50)  NULL,
   shipped_at   DATETIME     NULL,
@@ -189,8 +189,8 @@ CREATE TABLE IF NOT EXISTS orders (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 기존 DB용 (여러 번 실행해도 같은 결과)
-ALTER TABLE orders MODIFY status ENUM('결제대기','결제완료','발송완료','배송완료') NOT NULL DEFAULT '결제대기';
-ALTER TABLE reservations MODIFY status ENUM('결제대기','예약','준비완료','픽업완료','취소') NOT NULL DEFAULT '예약';
+ALTER TABLE orders MODIFY status ENUM('결제대기','입금대기','결제완료','발송완료','배송완료') NOT NULL DEFAULT '입금대기';
+ALTER TABLE reservations MODIFY status ENUM('결제대기','입금대기','예약','준비완료','픽업완료','취소') NOT NULL DEFAULT '예약';
 
 CREATE TABLE IF NOT EXISTS order_items (
   id           INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -204,7 +204,7 @@ CREATE TABLE IF NOT EXISTS order_items (
   FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 토스페이먼츠 승인 기록 (택배 주문·픽업 예약 공통). 매장 결제 예약과 연동 이전 주문은 행이 없다.
+-- 토스페이먼츠 승인 기록 (테스트 연동 시절의 것만 남아 있음, 지금은 쓰지 않음)
 CREATE TABLE IF NOT EXISTS payments (
   id             INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   franchise_id   INT UNSIGNED NOT NULL,

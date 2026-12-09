@@ -4,8 +4,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { EXTRAS, MESSAGES, PICKUP_TIMES, RIBBON_SAMPLE, WRAPS, basketMeta, basketTotal, type ExtraId, type Reservation, type SizeId, type WrapId } from "../basket-data";
-import { useStore, won, type Pay } from "../store";
-import { TossPay } from "../toss-pay";
+import { BankNotice } from "../bank-notice";
+import { useStore, won, type PayMethod } from "../store";
 import { Summary } from "./summary";
 
 const CUSTOM = "직접 입력";
@@ -22,8 +22,7 @@ export default function BasketOrderPage() {
   const [time, setTime] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState<Reservation | null>(null);
-  const [payNow, setPayNow] = useState(true);
-  const [pay, setPay] = useState<(Pay & { name: string; phone: string }) | null>(null);
+  const [payMethod, setPayMethod] = useState<PayMethod>("무통장입금");
   const [compact, setCompact] = useState(false);
   const [addons, setAddons] = useState<Record<SizeId, string[]>>({}); // product-specific options per line
 
@@ -83,10 +82,9 @@ export default function BasketOrderPage() {
     const name = String(f.get("name")).trim();
     const phone = String(f.get("phone")).trim();
     setError("");
-    addReservation({ pickupDate: date, pickupTime: time, name, phone, memo: String(f.get("memo") ?? "").trim(), items, wrap, extras, message, payNow }).then(
+    addReservation({ pickupDate: date, pickupTime: time, name, phone, memo: String(f.get("memo") ?? "").trim(), items, wrap, extras, message, payMethod }).then(
       (r) => {
-        if (r.pay) return setPay({ ...r.pay, name, phone }); // the Toss widget takes over; /pay/success shows the result
-        setDone(r.reservation!);
+        setDone(r);
         scrollTo({ top: 0 });
       },
       (err: Error) => setError(err.message),
@@ -106,6 +104,7 @@ export default function BasketOrderPage() {
         <p className="eyebrow mt-8">Reservation Confirmed</p>
         <h1 className="mt-3 font-serif text-4xl">예약이 완료되었습니다</h1>
         <p className="mt-3 text-sm text-ink-600">픽업 시간에 맞춰 바구니를 준비해 두겠습니다.</p>
+        {done.status === "입금대기" && <BankNotice amount={done.total} />}
         <Summary r={done} />
         <div className="mt-8 flex justify-center gap-3">
           <Link href="/" className="btn">홈으로</Link>
@@ -321,25 +320,19 @@ export default function BasketOrderPage() {
               <span className="font-serif text-3xl">{won(total)}</span>
             </div>
             {error && <p className="mt-4 text-sm text-coral-500">{error}</p>}
-            {pay ? (
-              <TossPay pay={pay} onBack={() => setPay(null)} />
-            ) : (
-              <>
-                <fieldset className="mt-6 grid grid-cols-2 gap-2 text-sm">
-                  <legend className="eyebrow mb-2">결제 방법</legend>
-                  {([[true, "지금 결제"], [false, "매장에서 결제"]] as const).map(([v, label]) => (
-                    <label key={label} className={`cursor-pointer border px-3 py-2 text-center ${payNow === v ? "border-ink-950 bg-ink-950 text-ivory" : "border-ink-900/15"}`}>
-                      <input type="radio" name="payNow" className="sr-only" checked={payNow === v} onChange={() => setPayNow(v)} />
-                      {label}
-                    </label>
-                  ))}
-                </fieldset>
-                <button className="btn mt-4 w-full">{payNow ? `${won(total)} 결제하고 예약하기` : "픽업 예약하기"}</button>
-                <p className="mt-3 text-center text-[11px] text-ink-900/40">
-                  {payNow ? "카드 · 간편결제 · 계좌이체로 미리 결제합니다." : "결제는 픽업 시 매장에서 진행됩니다."}
-                </p>
-              </>
-            )}
+            <fieldset className="mt-6 grid grid-cols-2 gap-2 text-sm">
+              <legend className="eyebrow mb-2">결제 방법</legend>
+              {(["무통장입금", "예약접수"] as const).map((v) => (
+                <label key={v} className={`cursor-pointer border px-3 py-2 text-center ${payMethod === v ? "border-ink-950 bg-ink-950 text-ivory" : "border-ink-900/15"}`}>
+                  <input type="radio" name="payMethod" className="sr-only" checked={payMethod === v} onChange={() => setPayMethod(v)} />
+                  {v}
+                </label>
+              ))}
+            </fieldset>
+            <button className="btn mt-4 w-full">픽업 예약하기</button>
+            <p className="mt-3 text-center text-[11px] text-ink-900/40">
+              {payMethod === "무통장입금" ? "예약 후 안내되는 계좌로 입금해 주세요." : "예약만 접수하고, 결제는 픽업 시 매장에서 진행됩니다."}
+            </p>
           </div>
         </aside>
       </form>

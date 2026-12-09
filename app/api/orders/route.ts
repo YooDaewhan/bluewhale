@@ -1,8 +1,8 @@
 import { CARRIERS, ORDER_STEPS, shippingFee } from "../../order-data";
-import { api, bad, exec, getTenant, loadOrders, loadProducts, numId, orderId, payToss, requireAdmin, str, tx } from "../../server";
+import { api, bad, exec, getTenant, loadOrders, loadProducts, numId, requireAdmin, str, tx } from "../../server";
 
 // guest checkout (member login comes with Kakao). Prices come from the DB, never from the request.
-// Saved as 결제대기; the browser then pays with the Toss widget and PUT below confirms it.
+// Paid by 무통장입금: saved as 입금대기 (the DB default), the admin moves it to 결제완료 once the money is in.
 export const POST = api(async (req) => {
   const t = await getTenant();
   const d = await req.json();
@@ -27,16 +27,6 @@ export const POST = api(async (req) => {
       await exec("INSERT INTO order_items (order_id, product_id, name, emoji, kg, price_per_kg) VALUES (?,?,?,?,?,?)", [r.insertId, l.p.id, l.p.name, l.p.emoji, l.kg, l.p.pricePerKg], c);
     return r.insertId;
   });
-  // ponytail: abandoned 결제대기 rows just stay (hidden from lists); purge by date if they ever pile up.
-  // random suffix: Toss orderIds are unique per merchant, and a retry after a failed payment needs a fresh one
-  const orderName = lines[0].p.name + (lines.length > 1 ? ` 외 ${lines.length - 1}건` : "");
-  return { pay: { orderId: `${orderId(id)}-${Date.now().toString(36)}`, orderName, amount: total } };
-});
-
-// Toss successUrl for an order (see payToss)
-export const PUT = api(async (req) => {
-  const t = await getTenant();
-  const id = await payToss(t.id, await req.json(), "orders", "결제완료");
   return { order: (await loadOrders(t.id, id))[0] };
 });
 
