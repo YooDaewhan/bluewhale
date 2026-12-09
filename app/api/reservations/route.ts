@@ -1,9 +1,9 @@
 import { EXTRAS, PICKUP_TIMES, WRAPS, basketTotal, type BasketLine, type ExtraId, type ReservationStatus, type WrapId } from "../../basket-data";
-import { api, bad, exec, getTenant, loadBaskets, loadReservations, numId, q, requireAdmin, str, tx } from "../../server";
+import { api, bad, exec, getMember, getTenant, loadBaskets, loadReservations, numId, q, rememberPhone, requireAdmin, str, tx } from "../../server";
 
 const STATUSES: ReservationStatus[] = ["입금대기", "예약", "준비완료", "픽업완료", "취소"];
 
-// anyone can reserve (no login). Prices come from the DB, never from the request.
+// anyone can reserve (guest or Kakao member). Prices come from the DB, never from the request.
 export const POST = api(async (req) => {
   const t = await getTenant();
   const d = await req.json();
@@ -30,10 +30,12 @@ export const POST = api(async (req) => {
   const total = basketTotal(clean, wrap, extras, baskets);
 
   const bank = d.payMethod === "무통장입금"; // → 입금대기 until the admin sees the money; otherwise 예약접수 (픽업 시 매장 결제)
+  const member = await getMember();
+  await rememberPhone(member, phone);
   const id = await tx(async (c) => {
     const r = await exec(
-      "INSERT INTO reservations (franchise_id, pickup_date, pickup_time, name, phone, wrap, extras, message, memo, total, status) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-      [t.id, d.pickupDate, d.pickupTime, name, phone, wrap, JSON.stringify(extras), str(d.message, 255), str(d.memo, 500), total, bank ? "입금대기" : "예약"],
+      "INSERT INTO reservations (franchise_id, member_id, pickup_date, pickup_time, name, phone, wrap, extras, message, memo, total, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+      [t.id, member?.id ?? null, d.pickupDate, d.pickupTime, name, phone, wrap, JSON.stringify(extras), str(d.message, 255), str(d.memo, 500), total, bank ? "입금대기" : "예약"],
       c,
     );
     for (const l of lines)

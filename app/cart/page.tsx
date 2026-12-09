@@ -10,8 +10,16 @@ import { FruitImage, useStore, won } from "../store";
 
 const MESSAGES = ["문 앞에 놓아주세요", "경비실에 맡겨주세요", "배송 전 연락 부탁드려요", "파손 주의 부탁드립니다", "직접 입력"];
 
+// orders.address is saved as "(12345) 기본 주소 상세 주소" → ["12345", "기본 주소 상세 주소"]
+// ponytail: 기본/상세 are not split back apart; the whole rest goes into 기본 주소
+const splitAddress = (a = "") => {
+  const m = a.match(/^\((\d{5})\)\s*(.*)$/);
+  return m ? [m[1], m[2]] : ["", a];
+};
+
 export default function CartPage() {
-  const { ready, products, cart, setKg, clearCart, addOrder } = useStore();
+  const { ready, products, cart, setKg, clearCart, addOrder, user, profile } = useStore();
+  const recent = profile?.addresses ?? [];
   const [error, setError] = useState("");
   const [msgPreset, setMsgPreset] = useState(MESSAGES[0]);
   const [done, setDone] = useState<Order | null>(null);
@@ -120,13 +128,30 @@ export default function CartPage() {
           </div>
 
           <form onSubmit={submit} className="mt-4 space-y-2.5">
-              <input name="name" className="field" placeholder="받는 분" required />
-              <input name="phone" className="field" type="tel" placeholder="연락처 (010-0000-0000)" pattern="[0-9\-]{9,13}" required />
+              <input name="name" className="field" defaultValue={user?.role === "customer" ? user.name : ""} placeholder="받는 분" required />
+              <input name="phone" className="field" type="tel" defaultValue={profile?.phone} placeholder="연락처 (010-0000-0000)" pattern="[0-9\-]{9,13}" required />
+              {recent.length > 0 && (
+                <select
+                  className="field"
+                  aria-label="최근 배송지"
+                  defaultValue={recent[0]}
+                  onChange={(e) => {
+                    const f = e.currentTarget.form!;
+                    const [zip, rest] = splitAddress(e.target.value);
+                    (f.elements.namedItem("zip") as HTMLInputElement).value = zip;
+                    (f.elements.namedItem("addr1") as HTMLInputElement).value = rest;
+                    (f.elements.namedItem("addr2") as HTMLInputElement).value = "";
+                  }}
+                >
+                  <option value="">새 주소 입력</option>
+                  {recent.map((a) => <option key={a} value={a}>최근 배송지 · {a}</option>)}
+                </select>
+              )}
               <div className="flex gap-2">
-                <input name="zip" className="field w-28" placeholder="우편번호" inputMode="numeric" pattern="[0-9]{5}" required />
+                <input name="zip" className="field w-28" defaultValue={splitAddress(recent[0])[0]} placeholder="우편번호" inputMode="numeric" pattern="[0-9]{5}" required />
                 <span className="self-center text-xs text-ink-900/40">5자리</span>
               </div>
-              <input name="addr1" className="field" placeholder="기본 주소" required />
+              <input name="addr1" className="field" defaultValue={splitAddress(recent[0])[1]} placeholder="기본 주소" required />
               <input name="addr2" className="field" placeholder="상세 주소 (동·호수)" />
               <select className="field" value={msgPreset} onChange={(e) => setMsgPreset(e.target.value)} aria-label="배송 메시지">
                 {MESSAGES.map((m) => <option key={m}>{m}</option>)}

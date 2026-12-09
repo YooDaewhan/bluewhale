@@ -81,24 +81,63 @@ const COOKIE = "bw_admin";
 const WEEK = 7 * 24 * 3600;
 const mac = (s: string) => createHmac("sha256", env("SESSION_SECRET")).update(s).digest("base64url");
 
-export async function setSession(adminId: number, franchiseId: number) {
-  const body = Buffer.from(JSON.stringify({ a: adminId, f: franchiseId, exp: Math.floor(Date.now() / 1000) + WEEK })).toString("base64url");
-  (await cookies()).set(COOKIE, `${body}.${mac(body)}`, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: WEEK });
+const MEMBER_COOKIE = "bw_member";
+const MONTH = 30 * 24 * 3600;
+
+async function sign(name: string, data: object, maxAge: number) {
+  const body = Buffer.from(JSON.stringify({ ...data, exp: Math.floor(Date.now() / 1000) + maxAge })).toString("base64url");
+  (await cookies()).set(name, `${body}.${mac(body)}`, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge });
 }
-export async function clearSession() {
-  (await cookies()).delete(COOKIE);
-}
-// the logged-in admin, only if the account belongs to this tenant
-export async function getAdmin(t: Franchise): Promise<User | null> {
-  const [body, sig] = ((await cookies()).get(COOKIE)?.value ?? "").split(".");
+async function unsign<T>(name: string): Promise<T | null> {
+  const [body, sig] = ((await cookies()).get(name)?.value ?? "").split(".");
   if (!body || !sig) return null;
   const want = mac(body);
   if (sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
-  const s = JSON.parse(Buffer.from(body, "base64url").toString()) as { a: number; f: number; exp: number };
-  if (s.exp < Date.now() / 1000 || s.f !== t.id) return null;
+  const s = JSON.parse(Buffer.from(body, "base64url").toString()) as T & { exp: number };
+  return s.exp < Date.now() / 1000 ? null : s;
+}
+
+export const setSession = (adminId: number, franchiseId: number) => sign(COOKIE, { a: adminId, f: franchiseId }, WEEK);
+export const setMemberSession = (memberId: number) => sign(MEMBER_COOKIE, { m: memberId }, MONTH);
+export async function clearSession() {
+  const c = await cookies();
+  c.delete(COOKIE);
+  c.delete(MEMBER_COOKIE);
+}
+// the logged-in admin, only if the account belongs to this tenant
+export async function getAdmin(t: Franchise): Promise<User | null> {
+  const s = await unsign<{ a: number; f: number }>(COOKIE);
+  if (!s || s.f !== t.id) return null;
   const [a] = await q("SELECT login_id, name FROM admins WHERE id = ? AND franchise_id = ?", [s.a, t.id]);
   return a ? { id: a.login_id, name: a.name, role: "admin" } : null;
 }
+// the logged-in customer (Kakao). Members are brand-wide, so no tenant check.
+export type MemberMe = { id: number; name: string; phone: string };
+export async function getMember(): Promise<MemberMe | null> {
+  const s = await unsign<{ m: number }>(MEMBER_COOKIE);
+  if (!s) return null;
+  const [m] = await q("SELECT id, nickname, phone FROM members WHERE id = ?", [s.m]);
+  return m ? { id: m.id, name: m.nickname, phone: m.phone ?? "" } : null;
+}
+// a member's order also fills in their phone if Kakao did not give one (before the biz-app review)
+export async function rememberPhone(m: MemberMe | null, phone: string) {
+  if (m && !m.phone) await exec("UPDATE members SET phone = ? WHERE id = ? AND phone IS NULL", [phone, m.id]);
+}
+// recent delivery addresses, newest first, across every store (members are brand-wide)
+export async function recentAddresses(memberId: number): Promise<string[]> {
+  const rows = await q("SELECT address FROM orders WHERE member_id = ? AND status <> '결제대기' GROUP BY address ORDER BY MAX(id) DESC LIMIT 5", [memberId]);
+  return rows.map((r) => r.address);
+}
+
+// Kakao comes back to /api/kakao/callback on the same host, so every host (bluewhalefruit.com, www., each franchise
+// subdomain) must be listed as a Redirect URI in the Kakao console.
+export async function kakaoRedirectUri() {
+  const host = (await headers()).get("host") ?? "localhost:3000";
+  return `${process.env.NODE_ENV === "production" ? "https" : "http"}://${host}/api/kakao/callback`;
+}
+// Response.redirect() has immutable headers, which would drop the cookies set through cookies()
+export const goTo = (url: string | URL) => new Response(null, { status: 302, headers: { location: String(url) } });
+
 export async function requireAdmin(t: Franchise, hqOnly = false): Promise<User> {
   const a = await getAdmin(t);
   if (!a) throw bad("관리자 로그인이 필요합니다.", 401);
@@ -161,30 +200,37 @@ async function loadPayments(fid: number, col: "order_id" | "reservation_id"): Pr
 }
 
 
-export async function loadReservations(fid: number, full: boolean, onlyId?: number): Promise<Reservation[]> {
+// full: true = admin (every row in full), a member id = only that member's own rows in full, false = slot load only
+export async function loadReservations(fid: number, full: boolean | number, onlyId?: number): Promise<Reservation[]> {
   const rows = await q(`SELECT * FROM reservations WHERE franchise_id = ? ${onlyId ? "AND id = ?" : "AND status <> '결제대기'"} ORDER BY id`, onlyId ? [fid, onlyId] : [fid]);
   const items = await q("SELECT i.* FROM reservation_items i JOIN reservations r ON r.id = i.reservation_id WHERE r.franchise_id = ? ORDER BY i.id", [fid]);
-  const pays = full ? await loadPayments(fid, "reservation_id") : new Map<number, Payment>();
-  return rows.map((r) => ({
-    payment: pays.get(r.id),
-    id: full ? resId(r.id) : "",
-    userId: full && r.member_id ? String(r.member_id) : undefined,
-    pickupDate: r.pickup_date,
-    pickupTime: String(r.pickup_time).slice(0, 5),
-    name: full ? r.name : "",
-    phone: full ? r.phone : "",
-    items: items.filter((i) => i.reservation_id === r.id).map((i) => ({ size: i.basket_slug, qty: i.qty, addons: (i.addons as { id: string }[]).map((a) => a.id) })),
-    wrap: r.wrap,
-    extras: full ? r.extras : [],
-    message: full ? r.message : "",
-    memo: full ? r.memo : "",
-    total: full ? r.total : 0,
-    status: r.status,
-  }));
+  const pays = full !== false ? await loadPayments(fid, "reservation_id") : new Map<number, Payment>();
+  return rows.map((r) => {
+    const f = full === true || (typeof full === "number" && r.member_id === full);
+    return {
+      payment: f ? pays.get(r.id) : undefined,
+      id: f ? resId(r.id) : "",
+      userId: f && r.member_id ? String(r.member_id) : undefined,
+      pickupDate: r.pickup_date,
+      pickupTime: String(r.pickup_time).slice(0, 5),
+      name: f ? r.name : "",
+      phone: f ? r.phone : "",
+      items: items.filter((i) => i.reservation_id === r.id).map((i) => ({ size: i.basket_slug, qty: i.qty, addons: (i.addons as { id: string }[]).map((a) => a.id) })),
+      wrap: r.wrap,
+      extras: f ? r.extras : [],
+      message: f ? r.message : "",
+      memo: f ? r.memo : "",
+      total: f ? r.total : 0,
+      status: r.status,
+    };
+  });
 }
 
-export async function loadOrders(fid: number, onlyId?: number): Promise<Order[]> {
-  const rows = await q(`SELECT * FROM orders WHERE franchise_id = ? ${onlyId ? "AND id = ?" : "AND status <> '결제대기'"} ORDER BY id`, onlyId ? [fid, onlyId] : [fid]);
+export async function loadOrders(fid: number, onlyId?: number, memberId?: number): Promise<Order[]> {
+  const rows = await q(
+    `SELECT * FROM orders WHERE franchise_id = ? ${onlyId ? "AND id = ?" : "AND status <> '결제대기'"} ${memberId ? "AND member_id = ?" : ""} ORDER BY id`,
+    [fid, ...(onlyId ? [onlyId] : []), ...(memberId ? [memberId] : [])],
+  );
   const items = await q("SELECT i.* FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.franchise_id = ? ORDER BY i.id", [fid]);
   const pays = await loadPayments(fid, "order_id");
   return rows.map((r) => ({
@@ -202,7 +248,7 @@ export async function loadOrders(fid: number, onlyId?: number): Promise<Order[]>
 export async function loadMembers(t: Franchise): Promise<Member[]> {
   const where = t.slug === HQ ? "" : "WHERE id IN (SELECT member_id FROM orders WHERE franchise_id = ? UNION SELECT member_id FROM reservations WHERE franchise_id = ?)";
   const rows = await q(`SELECT * FROM members ${where} ORDER BY id`, t.slug === HQ ? [] : [t.id, t.id]);
-  return rows.map((r) => ({ id: String(r.id), kakaoId: r.kakao_id ?? "", nickname: r.nickname, joinedAt: String(r.joined_at).slice(0, 10), lastLoginAt: String(r.last_login_at ?? r.joined_at).slice(0, 10), marketing: !!r.marketing }));
+  return rows.map((r) => ({ id: String(r.id), kakaoId: r.kakao_id ?? "", nickname: r.nickname, phone: r.phone ?? "", joinedAt: String(r.joined_at).slice(0, 10), lastLoginAt: String(r.last_login_at ?? r.joined_at).slice(0, 10), marketing: !!r.marketing }));
 }
 
 export type FranchiseRow = { id: string; name: string; fruitsEnabled: boolean; createdAt: string };

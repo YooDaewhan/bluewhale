@@ -14,7 +14,10 @@ export default function LoginPage() {
   const [pw, setPw] = useState("");
   const [error, setError] = useState("");
   // /login#admin opens the admin tab (hash read after mount to avoid hydration mismatch)
-  useEffect(() => { if (location.hash === "#admin") setAdmin(true); }, []);
+  useEffect(() => {
+    if (location.hash === "#admin") setAdmin(true);
+    if (new URLSearchParams(location.search).get("error") === "kakao") setError("카카오 로그인에 실패했습니다. 다시 시도해주세요.");
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -54,12 +57,13 @@ export default function LoginPage() {
           <button className="btn w-full">로그인</button>
         </form>
       ) : (
-        // ponytail: Kakao login is not wired yet (needs the Kakao app key); members.kakao_id is ready for it
         <div className="rounded-sm border border-ink-900/10 bg-white p-6 text-center">
-          <button type="button" disabled className="flex w-full items-center justify-center gap-2 rounded-md bg-[#FEE500] py-3.5 text-sm font-semibold text-black/85 opacity-50">
-            카카오로 시작하기 (준비 중)
-          </button>
-          <p className="mt-4 text-sm text-ink-900/60">지금은 로그인 없이 바구니 예약과 주문을 하실 수 있어요.</p>
+          {/* full page load on purpose: /api/kakao redirects to Kakao */}
+          <a href="/api/kakao" className="flex w-full items-center justify-center gap-2 rounded-md bg-[#FEE500] py-3.5 text-sm font-semibold text-black/85">
+            카카오로 시작하기
+          </a>
+          {error && <p className="mt-3 text-sm text-coral-500">{error}</p>}
+          <p className="mt-4 text-sm text-ink-900/60">로그인하면 주문 내역과 최근 배송지를 볼 수 있어요. 로그인 없이도 주문할 수 있습니다.</p>
         </div>
       )}
     </div>

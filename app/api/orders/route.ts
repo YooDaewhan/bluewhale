@@ -1,7 +1,7 @@
 import { CARRIERS, ORDER_STEPS, shippingFee } from "../../order-data";
-import { api, bad, exec, getTenant, loadOrders, loadProducts, numId, requireAdmin, str, tx } from "../../server";
+import { api, bad, exec, getMember, getTenant, loadOrders, loadProducts, numId, rememberPhone, requireAdmin, str, tx } from "../../server";
 
-// guest checkout (member login comes with Kakao). Prices come from the DB, never from the request.
+// guest or Kakao-member checkout. Prices come from the DB, never from the request.
 // Paid by 무통장입금: saved as 입금대기 (the DB default), the admin moves it to 결제완료 once the money is in.
 export const POST = api(async (req) => {
   const t = await getTenant();
@@ -21,8 +21,10 @@ export const POST = api(async (req) => {
   const subtotal = lines.reduce((s, l) => s + l.p.pricePerKg * l.kg, 0);
   const total = Math.round(subtotal + shippingFee(subtotal));
 
+  const member = await getMember();
+  await rememberPhone(member, phone);
   const id = await tx(async (c) => {
-    const r = await exec("INSERT INTO orders (franchise_id, name, phone, address, message, total) VALUES (?,?,?,?,?,?)", [t.id, name, phone, address, str(d.message, 255), total], c);
+    const r = await exec("INSERT INTO orders (franchise_id, member_id, name, phone, address, message, total) VALUES (?,?,?,?,?,?,?)", [t.id, member?.id ?? null, name, phone, address, str(d.message, 255), total], c);
     for (const l of lines)
       await exec("INSERT INTO order_items (order_id, product_id, name, emoji, kg, price_per_kg) VALUES (?,?,?,?,?,?)", [r.insertId, l.p.id, l.p.name, l.p.emoji, l.kg, l.p.pricePerKg], c);
     return r.insertId;

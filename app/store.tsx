@@ -79,12 +79,13 @@ type ServerState = {
   baskets: BasketSize[];
   slides: Slide[]; // empty = show the built-in DEFAULT_SLIDES
   reservations: Reservation[]; // customers get date/time/qty only (slot load); admins get everything
-  user: User | null;
-  orders: Order[]; // admin only
+  user: User | null; // admin, or a Kakao member (role "customer", id = member id)
+  profile: { phone: string; addresses: string[] } | null; // Kakao member only: checkout prefill, recent addresses newest first
+  orders: Order[]; // admin: all; member: their own
   members: Member[]; // admin only
   franchises: FranchiseRow[]; // HQ admin only
 };
-const EMPTY: ServerState = { tenant: HQ, settings: { fruitsEnabled: false, bankAccount: "" }, products: [], baskets: [], slides: [], reservations: [], user: null, orders: [], members: [], franchises: [] };
+const EMPTY: ServerState = { tenant: HQ, settings: { fruitsEnabled: false, bankAccount: "" }, products: [], baskets: [], slides: [], reservations: [], user: null, profile: null, orders: [], members: [], franchises: [] };
 
 type Store = ServerState & {
   setSettings: (fn: (s: Settings) => Settings) => void;

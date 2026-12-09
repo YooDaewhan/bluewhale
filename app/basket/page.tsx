@@ -11,7 +11,7 @@ import { Summary } from "./summary";
 const CUSTOM = "직접 입력";
 
 export default function BasketOrderPage() {
-  const { ready, today, user, reservations, addReservation, baskets } = useStore();
+  const { ready, today, user, profile, reservations, addReservation, baskets } = useStore();
   const [qty, setQty] = useState<Record<SizeId, number>>({});
   const shown = baskets.filter((b) => b.active);
   const [wrap, setWrap] = useState<WrapId>("basic");
@@ -267,7 +267,7 @@ export default function BasketOrderPage() {
             )}
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               <Field label="연락처">
-                <input name="phone" type="tel" className="field" placeholder="010-0000-0000" pattern="[0-9\-]{9,13}" required />
+                <input name="phone" type="tel" className="field" defaultValue={profile?.phone} placeholder="010-0000-0000" pattern="[0-9\-]{9,13}" required />
               </Field>
               <Field label="요청사항 (선택)">
                 <input name="memo" className="field" maxLength={60} placeholder="예) 차량 픽업, 영수증 동봉" />
